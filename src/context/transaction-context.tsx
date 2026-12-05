@@ -95,7 +95,7 @@ function toRow(tx: TransactionItem, userId: string) {
 
 interface TransactionContextValue {
   transactions: TransactionItem[];
-  addTransaction: (tx: TransactionItem) => Promise<void>;
+  addTransaction: (tx: TransactionItem) => Promise<TransactionItem>;
   updateTransaction: (tx: TransactionItem) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -126,14 +126,16 @@ export function TransactionProvider({ children }: { children: React.ReactNode })
 
   const addTransaction = useCallback(
     async (tx: TransactionItem) => {
-      if (!user) return;
+      if (!user) throw new Error('Harus login dulu.');
       const { data, error } = await supabase
         .from('transactions')
         .insert(toRow(tx, user.id))
         .select()
         .single();
       if (error) throw error;
-      setTransactions((prev) => [data ? toItem(data as TransactionRow) : tx, ...prev]);
+      const created = data ? toItem(data as TransactionRow) : tx;
+      setTransactions((prev) => [created, ...prev]);
+      return created;
     },
     [user]
   );

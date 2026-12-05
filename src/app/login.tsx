@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -11,13 +10,11 @@ import {
 import { Link } from "expo-router";
 import BlueHeader from "@/components/auth/BlueHeader";
 import AuthField from "@/components/auth/AuthField";
-import SocialButtons from "@/components/auth/SocialButtons";
-import OrDivider from "@/components/auth/OrDivider";
 import PrimaryButton from "@/components/auth/PrimaryButton";
+import RequestResetSheet from "@/components/profile/RequestResetSheet";
 import { getThemeColors } from "@/constants/colors";
 import { useTheme } from "@/context/theme-context";
 import { isEmailValid, useAuth } from "@/context/auth-context";
-import type { SocialProvider } from "@/services/socialAuth";
 import { useI18n } from "@/i18n";
 
 interface LoginErrors {
@@ -26,7 +23,7 @@ interface LoginErrors {
 }
 
 export default function LoginScreen() {
-  const { signIn, signInWithProvider } = useAuth();
+  const { signIn, requestPasswordReset } = useAuth();
   const { isDark, accent } = useTheme();
   const { t } = useI18n();
   const palette = getThemeColors(isDark ? "dark" : "light", accent);
@@ -34,7 +31,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<LoginErrors>({});
-  const [loadingProvider, setLoadingProvider] = useState<SocialProvider | null>(null);
+  const [resetVisible, setResetVisible] = useState(false);
 
   const update = (key: keyof LoginErrors, value: string) => {
     if (key === "email") setEmail(value);
@@ -64,19 +61,7 @@ export default function LoginScreen() {
   };
 
   const handleForgot = () => {
-    Alert.alert(t("auth.forgotAlertTitle"), t("auth.forgotAlertMsg"));
-  };
-
-  const handleSocial = async (provider: SocialProvider) => {
-    setLoadingProvider(provider);
-    try {
-      const errorMsg = await signInWithProvider(provider);
-      if (errorMsg) {
-        Alert.alert(t("auth.errLoginFailed"), errorMsg);
-      }
-    } finally {
-      setLoadingProvider(null);
-    }
+    setResetVisible(true);
   };
 
   return (
@@ -135,10 +120,6 @@ export default function LoginScreen() {
           <PrimaryButton label={t("auth.loginTitle")} onPress={handleSignIn} />
         </View>
 
-        <OrDivider text={t("auth.orSignInWith")} />
-
-        <SocialButtons onPress={handleSocial} loadingProvider={loadingProvider} />
-
         <View className="flex-row justify-center items-center mt-7">
           <Text className="text-lg" style={{ color: palette.textMuted }}>
             {t("auth.haveAccount")}{" "}
@@ -148,6 +129,13 @@ export default function LoginScreen() {
           </Link>
         </View>
       </ScrollView>
+
+      <RequestResetSheet
+        visible={resetVisible}
+        email={email}
+        onClose={() => setResetVisible(false)}
+        onSubmit={requestPasswordReset}
+      />
     </KeyboardAvoidingView>
   );
 }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,27 +7,138 @@ import {
   Modal,
   ScrollView,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Iconify } from 'react-native-iconify';
 import AnimatedSheetBackdrop from '@/components/ui/AnimatedSheetBackdrop';
+import ChangePasswordSheet from '@/components/profile/ChangePasswordSheet';
+import RequestResetSheet from '@/components/profile/RequestResetSheet';
 import { useTheme } from '@/context/theme-context';
+import { useAuth } from '@/context/auth-context';
 import { getThemeColors } from '@/constants/colors';
 import { useI18n } from '@/i18n';
-import { useSettings } from '@/context/settings-context';
-import { useAuth } from '@/context/auth-context';
-import { CURRENCIES } from '@/constants/currencies';
 
 interface Props {
   visible: boolean;
   onClose: () => void;
 }
 
-export default function AccountSettingsSheet({ visible, onClose }: Props) {
+interface MenuRowProps {
+  icon: string;
+  iconColor: string;
+  iconBg: string;
+  title: string;
+  subtitle?: string;
+  onPress?: () => void;
+  right?: React.ReactNode;
+  disabled?: boolean;
+}
+
+function MenuRow({
+  icon,
+  iconColor,
+  iconBg,
+  title,
+  subtitle,
+  onPress,
+  right,
+  disabled,
+}: MenuRowProps) {
+  const { isDark, accent } = useTheme();
+  const palette = getThemeColors(isDark ? 'dark' : 'light', accent);
+  const content = (
+    <>
+      <View style={[styles.menuIcon, { backgroundColor: iconBg }]}>
+        <Iconify icon={icon} size={20} color={iconColor} />
+      </View>
+      <View style={styles.menuText}>
+        <Text style={[styles.menuTitle, { color: palette.textDark }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.menuSubtitle, { color: palette.textMuted }]}>{subtitle}</Text>
+        ) : null}
+      </View>
+      {right ?? (
+        <Iconify icon="ph:caret-right-bold" size={18} color={palette.textMuted} />
+      )}
+    </>
+  );
+
+  if (!onPress) return <View style={styles.menuRow}>{content}</View>;
+  return (
+    <TouchableOpacity
+      activeOpacity={0.75}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.menuRow, disabled && styles.menuRowDisabled]}
+    >
+      {content}
+    </TouchableOpacity>
+  );
+}
+
+export default function SettingsSecuritySheet({ visible, onClose }: Props) {
+  const router = useRouter();
   const { isDark, accent } = useTheme();
   const palette = getThemeColors(isDark ? 'dark' : 'light', accent);
   const { t } = useI18n();
-  const { currencyCode, setCurrencyCode } = useSettings();
-  const { user, resetOnboarding } = useAuth();
+  const {
+    user,
+    resetOnboarding,
+    deleteAccount,
+    changePassword,
+    requestPasswordReset,
+    switchAccount,
+    signOutEverywhere,
+  } = useAuth();
+  const [changeVisible, setChangeVisible] = useState(false);
+  const [resetVisible, setResetVisible] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const providerKey = user?.authProvider ?? 'email';
+  const providerLabelKey = `profile.provider.${providerKey}`;
+  const providerLabel =
+    t(providerLabelKey) === providerLabelKey ? providerKey : t(providerLabelKey);
+
+  const handleSwitchAccount = () => {
+    Alert.alert(t('profile.switchAccountTitle'), t('profile.switchAccountMsg'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('profile.switchAccount'),
+        style: 'destructive',
+        onPress: async () => {
+          await switchAccount();
+          onClose();
+          router.replace('/login');
+        },
+      },
+    ]);
+  };
+
+  const handleSignOutEverywhere = () => {
+    Alert.alert(t('profile.signOutEverywhereTitle'), t('profile.signOutEverywhereMsg'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('profile.signOutEverywhere'),
+        style: 'destructive',
+        onPress: async () => {
+          setSigningOut(true);
+          try {
+            const err = await signOutEverywhere();
+            if (err) {
+              Alert.alert(t('common.error'), err);
+              return;
+            }
+            onClose();
+            router.replace('/login');
+          } finally {
+            setSigningOut(false);
+          }
+        },
+      },
+    ]);
+  };
 
   const handleReset = () => {
     Alert.alert(t('profile.resetFinanceTitle'), t('profile.resetFinanceMsg'), [
@@ -43,6 +154,41 @@ export default function AccountSettingsSheet({ visible, onClose }: Props) {
     ]);
   };
 
+  const handleDeleteAccount = () => {
+    Alert.alert(t('profile.deleteAccountTitle'), t('profile.deleteAccountMsg'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('profile.deleteAccountContinue'),
+        style: 'destructive',
+        onPress: () => {
+          Alert.alert(t('profile.deleteAccountFinalTitle'), t('profile.deleteAccountFinalMsg'), [
+            { text: t('common.cancel'), style: 'cancel' },
+            {
+              text: t('profile.deleteAccountConfirm'),
+              style: 'destructive',
+              onPress: async () => {
+                setDeleting(true);
+                try {
+                  const err = await deleteAccount();
+                  if (err) {
+                    Alert.alert(t('profile.deleteAccountFailed'), err);
+                    return;
+                  }
+                  onClose();
+                  router.replace('/login');
+                } finally {
+                  setDeleting(false);
+                }
+              },
+            },
+          ]);
+        },
+      },
+    ]);
+  };
+
+  const menuIconBg = isDark ? 'rgba(56,189,248,0.12)' : '#EFF6FF';
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <AnimatedSheetBackdrop style={styles.overlay} onPress={onClose}>
@@ -50,7 +196,7 @@ export default function AccountSettingsSheet({ visible, onClose }: Props) {
           <View style={[styles.handle, { backgroundColor: isDark ? palette.divider : '#E2E8F0' }]} />
           <View style={styles.header}>
             <Text style={[styles.title, { color: palette.textDark }]}>
-              {t('profile.accountSettingsSheetTitle')}
+              {t('profile.settingsSecurityTitle')}
             </Text>
             <TouchableOpacity onPress={onClose} hitSlop={8}>
               <Iconify icon="ph:x-bold" size={22} color={palette.textMuted} />
@@ -59,7 +205,7 @@ export default function AccountSettingsSheet({ visible, onClose }: Props) {
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
             <Text style={[styles.label, { color: palette.textMuted }]}>
-              {t('profile.emailLabel')}
+              {t('profile.sectionAccount')}
             </Text>
             <View
               style={[
@@ -72,45 +218,65 @@ export default function AccountSettingsSheet({ visible, onClose }: Props) {
                 {user?.email ?? '—'}
               </Text>
             </View>
-
-            <Text style={[styles.label, { color: palette.textMuted }]}>
-              {t('profile.currency')}
-            </Text>
-            <View style={styles.currencyGrid}>
-              {CURRENCIES.map((c) => {
-                const active = c.code === currencyCode;
-                return (
-                  <TouchableOpacity
-                    key={c.code}
-                    activeOpacity={0.8}
-                    onPress={() => void setCurrencyCode(c.code)}
-                    style={[
-                      styles.currencyChip,
-                      {
-                        borderColor: active ? palette.primary : palette.border,
-                        backgroundColor: active ? palette.chipBlue : 'transparent',
-                      },
-                    ]}
-                  >
-                    <Text style={styles.currencyFlag}>{c.flag}</Text>
-                    <Text
-                      style={[
-                        styles.currencyCode,
-                        { color: active ? palette.primary : palette.textDark },
-                      ]}
-                    >
-                      {c.code}
-                    </Text>
-                    {active ? (
-                      <Iconify icon="ph:check-circle-fill" size={16} color={palette.primary} />
-                    ) : null}
-                  </TouchableOpacity>
-                );
-              })}
+            <View style={styles.menuGroup}>
+              <MenuRow
+                icon="ph:lock-key-bold"
+                iconColor={palette.primary}
+                iconBg={menuIconBg}
+                title={t('profile.changePassword')}
+                subtitle={t('profile.changePasswordSubtitle')}
+                onPress={() => setChangeVisible(true)}
+              />
+              <MenuRow
+                icon="ph:envelope-open-bold"
+                iconColor={palette.primary}
+                iconBg={menuIconBg}
+                title={t('profile.resetPassword')}
+                subtitle={t('profile.resetPasswordSubtitleShort')}
+                onPress={() => setResetVisible(true)}
+              />
+              <MenuRow
+                icon="ph:arrows-left-right-bold"
+                iconColor={palette.primary}
+                iconBg={menuIconBg}
+                title={t('profile.switchAccount')}
+                subtitle={t('profile.switchAccountSubtitle')}
+                onPress={handleSwitchAccount}
+              />
             </View>
 
             <Text style={[styles.label, { color: palette.textMuted }]}>
-              {t('profile.dataManagement')}
+              {t('profile.sectionSessionSecurity')}
+            </Text>
+            <View style={styles.menuGroup}>
+              <MenuRow
+                icon="ph:fingerprint-bold"
+                iconColor={palette.primary}
+                iconBg={menuIconBg}
+                title={t('profile.loginMethod')}
+                subtitle={t('profile.loginMethodSubtitle')}
+                right={
+                  <Text style={[styles.rightText, { color: palette.textMuted }]}>
+                    {providerLabel}
+                  </Text>
+                }
+              />
+              <MenuRow
+                icon="ph:devices-bold"
+                iconColor={palette.primary}
+                iconBg={menuIconBg}
+                title={t('profile.signOutEverywhere')}
+                subtitle={t('profile.signOutEverywhereSubtitle')}
+                onPress={handleSignOutEverywhere}
+                disabled={signingOut}
+                right={
+                  signingOut ? <ActivityIndicator size="small" color={palette.primary} /> : undefined
+                }
+              />
+            </View>
+
+            <Text style={[styles.label, { color: palette.textMuted }]}>
+              {t('profile.sectionData')}
             </Text>
             <TouchableOpacity
               activeOpacity={0.75}
@@ -140,9 +306,54 @@ export default function AccountSettingsSheet({ visible, onClose }: Props) {
                 </Text>
               </View>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.75}
+              disabled={deleting}
+              onPress={handleDeleteAccount}
+              style={[
+                styles.dangerRow,
+                {
+                  borderColor: isDark ? 'rgba(248,113,113,0.3)' : '#FECACA',
+                  backgroundColor: isDark ? 'rgba(248,113,113,0.08)' : '#FFF7F7',
+                  marginTop: 10,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.dangerIcon,
+                  { backgroundColor: isDark ? 'rgba(248,113,113,0.16)' : '#FEE2E2' },
+                ]}
+              >
+                <Iconify icon="ph:trash-bold" size={20} color={palette.red} />
+              </View>
+              <View style={styles.dangerText}>
+                <Text style={[styles.dangerTitle, { color: palette.red }]}>
+                  {t('profile.deleteAccount')}
+                </Text>
+                <Text style={[styles.dangerSubtitle, { color: palette.textMuted }]}>
+                  {t('profile.deleteAccountSubtitle')}
+                </Text>
+              </View>
+              {deleting ? <ActivityIndicator size="small" color={palette.red} /> : null}
+            </TouchableOpacity>
           </ScrollView>
         </View>
       </AnimatedSheetBackdrop>
+
+      <ChangePasswordSheet
+        visible={changeVisible}
+        hasPassword={user?.hasPassword ?? false}
+        onClose={() => setChangeVisible(false)}
+        onSubmit={changePassword}
+      />
+      <RequestResetSheet
+        visible={resetVisible}
+        email={user?.email ?? ''}
+        onClose={() => setResetVisible(false)}
+        onSubmit={requestPasswordReset}
+      />
     </Modal>
   );
 }
@@ -159,7 +370,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 20,
-    maxHeight: '85%',
+    maxHeight: '86%',
   },
   handle: {
     width: 40,
@@ -202,27 +413,31 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-  currencyGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  menuGroup: {
+    marginTop: 8,
     gap: 8,
   },
-  currencyChip: {
+  menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderWidth: 1.5,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.2)',
+    borderRadius: 16,
+    padding: 12,
+  },
+  menuRowDisabled: { opacity: 0.6 },
+  menuIcon: {
+    width: 42,
+    height: 42,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  currencyFlag: {
-    fontSize: 16,
-  },
-  currencyCode: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
+  menuText: { flex: 1 },
+  menuTitle: { fontSize: 15, fontWeight: '700' },
+  menuSubtitle: { fontSize: 13, marginTop: 2, lineHeight: 18 },
+  rightText: { fontSize: 14, fontWeight: '600', maxWidth: 110, textAlign: 'right' },
   dangerRow: {
     flexDirection: 'row',
     alignItems: 'center',

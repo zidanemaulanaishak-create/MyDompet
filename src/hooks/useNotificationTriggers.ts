@@ -8,7 +8,7 @@ import { useTransactions } from '@/context/transaction-context';
 import { useI18n } from '@/i18n';
 import { sendPushNotification } from '@/services/notifications';
 import { buildBudget, categoryPercentUsed } from '@/utils/budget';
-import { isGoalDone } from '@/utils/goals';
+import { isGoalReady, isGoalResolved } from '@/utils/goals';
 import { monthKey } from '@/utils/dates';
 
 export function useNotificationTriggers() {
@@ -70,7 +70,8 @@ export function useNotificationTriggers() {
 
     if (prefs.goalReminder) {
       for (const goal of goals) {
-        if (isGoalDone(goal)) {
+        if (isGoalResolved(goal)) continue;
+        if (isGoalReady(goal)) {
           const dedupeKey = `goal-${goal.id}-done`;
           fire(dedupeKey, {
             type: 'goal',

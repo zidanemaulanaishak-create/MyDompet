@@ -14,7 +14,7 @@ import { quickActions } from '@/data/dummyData';
 import type { GoalItem } from '@/data/dummyData';
 import { useGoals } from '@/context/goal-context';
 import { useNotifications } from '@/context/notifications-context';
-import { daysLeftLabel, formatRupiah as formatGoalRupiah, goalProgress } from '@/utils/goals';
+import { daysLeftLabel, formatRupiah as formatGoalRupiah, goalProgress, isGoalResolved } from '@/utils/goals';
 import { getFirstName, useAuth } from '@/context/auth-context';
 import { useTransactions } from '@/context/transaction-context';
 import { useBudget } from '@/context/budget-context';
@@ -257,7 +257,7 @@ export default function HomeScreen() {
         <StaggeredContent index={6}>
           <GoalList
             title={t('home.goals')}
-            items={liveGoals.slice(0, 3).map(
+            items={liveGoals.filter((g) => !isGoalResolved(g)).slice(0, 3).map(
               (g): GoalItem => ({
                 id: g.id,
                 name: g.name,

@@ -29,9 +29,15 @@ import { useDailySpendingReminder } from '@/hooks/useDailySpendingReminder';
 import { getThemeColors } from '@/constants/colors';
 import '../global.css';
 
-const PUBLIC_ROUTES: string[] = ['/welcome', '/login', '/register', '/verify', '/auth-callback'];
+const PUBLIC_ROUTES: string[] = [
+  '/welcome',
+  '/login',
+  '/register',
+  '/verify',
+  '/reset-password',
+];
 
-const HIDE_NAV_ROUTES: string[] = ['/add-transaction', '/upload', '/scan', '/reports', '/welcome', '/login', '/register', '/verify', '/ai-assistant', '/weekly', '/goals', '/categories', '/onboarding/step-1', '/onboarding/step-2', '/auth-callback'];
+const HIDE_NAV_ROUTES: string[] = ['/add-transaction', '/upload', '/scan', '/reports', '/welcome', '/login', '/register', '/verify', '/ai-assistant', '/weekly', '/goals', '/categories', '/onboarding/step-1', '/onboarding/step-2', '/reset-password'];
 
 const BLUE_HEADER_ROUTES: string[] = ['/welcome', '/login', '/register', '/ai-assistant', '/upload', '/scan', '/weekly', '/goals'];
 

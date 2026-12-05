@@ -11,7 +11,8 @@ import {
   formatDeadlineLabel,
   formatRupiah,
   goalPercent,
-  isGoalDone,
+  isGoalReady,
+  isGoalResolved,
   monthlySuggestion,
 } from '@/utils/goals';
 import { useI18n } from '@/i18n';
@@ -20,21 +21,32 @@ interface Props {
   goal: FinancialGoal | null;
   onClose: () => void;
   onDeposit: (g: FinancialGoal) => void;
-  onWithdraw: (g: FinancialGoal) => void;
+  onReturn: (g: FinancialGoal) => void;
+  onUse: (g: FinancialGoal) => void;
   onEdit: (g: FinancialGoal) => void;
   onDelete: (g: FinancialGoal) => void;
 }
 
-export default function GoalDetailSheet({ goal, onClose, onDeposit, onWithdraw, onEdit, onDelete }: Props) {
+export default function GoalDetailSheet({ goal, onClose, onDeposit, onReturn, onUse, onEdit, onDelete }: Props) {
   const { t, locale } = useI18n();
   const { isDark, accent } = useTheme();
   const palette = getThemeColors(isDark ? 'dark' : 'light', accent);
 
   if (!goal) return null;
 
-  const done = isGoalDone(goal);
+  const ready = isGoalReady(goal);
+  const resolved = isGoalResolved(goal);
+  const used = goal.status === 'used';
+  const achieved = ready || resolved;
   const pct = goalPercent(goal);
   const remaining = Math.max(0, goal.target - goal.saved);
+  const statusText = ready
+    ? t('goals.readyBanner')
+    : used
+      ? t('goals.statusUsed')
+      : goal.status === 'returned'
+        ? t('goals.statusReturned')
+        : '';
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -67,8 +79,19 @@ export default function GoalDetailSheet({ goal, onClose, onDeposit, onWithdraw, 
             {t('goals.savedOf', { saved: '', target: formatRupiah(goal.target) }).trim()} · {pct}%
           </Text>
           <View style={[styles.track, { backgroundColor: palette.track }]}>
-            <View style={[styles.fill, { width: `${Math.min(100, pct)}%`, backgroundColor: done ? palette.green : palette.primary }]} />
+            <View style={[styles.fill, { width: `${Math.min(100, pct)}%`, backgroundColor: achieved ? palette.green : palette.primary }]} />
           </View>
+
+          {statusText ? (
+            <View style={[styles.statusBanner, { backgroundColor: isDark ? 'rgba(16,185,129,0.18)' : '#E6F7EE' }]}>
+              <Iconify
+                icon={ready ? 'ph:check-circle-fill' : used ? 'ph:shopping-bag-fill' : 'ph:arrow-counter-clockwise-bold'}
+                size={16}
+                color={isDark ? '#34D399' : '#0E9F6E'}
+              />
+              <Text style={[styles.statusText, { color: isDark ? '#34D399' : '#0E9F6E' }]}>{statusText}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.rows}>
             <View style={[styles.row, { borderColor: palette.divider }]}>
@@ -78,35 +101,48 @@ export default function GoalDetailSheet({ goal, onClose, onDeposit, onWithdraw, 
             <View style={[styles.row, { borderColor: palette.divider }]}>
               <Text style={[styles.rowLabel, { color: palette.textMuted }]}>{t('goals.monthlyNeed')}</Text>
               <Text style={[styles.rowValue, { color: palette.textDark }]}>
-                {done ? t('goals.noSavingNeeded') : formatCompact(monthlySuggestion(goal))}
+                {achieved ? t('goals.noSavingNeeded') : formatCompact(monthlySuggestion(goal))}
               </Text>
             </View>
           </View>
 
-          <View style={styles.actions}>
-            {!done ? (
-              <TouchableOpacity style={styles.primaryBtn} activeOpacity={0.85} onPress={() => onDeposit(goal)}>
+          {ready ? (
+            <View style={styles.actionsColumn}>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.stackedBtn, { backgroundColor: palette.primary }]}
+                activeOpacity={0.85}
+                onPress={() => onReturn(goal)}
+              >
+                <Text style={[styles.primaryLabel, styles.stackedLabel]}>{t('goals.returnToBalance')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.stackedBtn, { borderColor: palette.border, backgroundColor: palette.inputBg }]}
+                activeOpacity={0.85}
+                onPress={() => onUse(goal)}
+              >
+                <Text style={[styles.secondaryLabel, styles.stackedLabel, { color: palette.textDark }]}>{t('goals.useFunds')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !resolved ? (
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                activeOpacity={0.85}
+                onPress={() => onDeposit(goal)}
+              >
                 <Iconify icon="ph:arrow-down-bold" size={16} color="#FFFFFF" />
                 <Text style={styles.primaryLabel}>{t('goals.deposit')}</Text>
               </TouchableOpacity>
-            ) : null}
-            {goal.saved > 0 ? (
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { borderColor: palette.border, backgroundColor: palette.inputBg }]}
-                activeOpacity={0.85}
-                onPress={() => onWithdraw(goal)}
-              >
-                <Iconify icon="ph:arrow-up-bold" size={16} color={palette.textDark} />
-                <Text style={[styles.secondaryLabel, { color: palette.textDark }]}>{t('goals.withdraw')}</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
 
           <View style={styles.dangerRow}>
-            <TouchableOpacity style={styles.ghostBtn} activeOpacity={0.8} onPress={() => onEdit(goal)}>
-              <Iconify icon="ph:pencil-simple-bold" size={16} color={palette.primary} />
-              <Text style={[styles.ghostLabel, { color: palette.primary }]}>{t('common.edit')}</Text>
-            </TouchableOpacity>
+            {!achieved ? (
+              <TouchableOpacity style={styles.ghostBtn} activeOpacity={0.8} onPress={() => onEdit(goal)}>
+                <Iconify icon="ph:pencil-simple-bold" size={16} color={palette.primary} />
+                <Text style={[styles.ghostLabel, { color: palette.primary }]}>{t('common.edit')}</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity style={styles.ghostBtn} activeOpacity={0.8} onPress={() => onDelete(goal)}>
               <Iconify icon="ph:trash-bold" size={16} color={palette.red} />
               <Text style={[styles.ghostLabel, { color: palette.red }]}>{t('common.delete')}</Text>
@@ -132,11 +168,19 @@ const styles = StyleSheet.create({
   bigTarget: { fontSize: 14, fontWeight: '600', marginTop: 2 },
   track: { height: 10, borderRadius: 5, overflow: 'hidden', marginTop: 12 },
   fill: { height: 10, borderRadius: 5 },
+  statusBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginTop: 12,
+  },
+  statusText: { flex: 1, fontSize: 13, fontWeight: '700' },
   rows: { marginTop: 14, gap: 10 },
   row: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, paddingBottom: 10 },
   rowLabel: { fontSize: 14, fontWeight: '600' },
   rowValue: { fontSize: 14, fontWeight: '800' },
   actions: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  actionsColumn: { gap: 10, marginTop: 18 },
+  stackedBtn: { flex: 0, width: '100%' },
+  stackedLabel: { textAlign: 'center' },
   primaryBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     borderRadius: 14, paddingVertical: 13,

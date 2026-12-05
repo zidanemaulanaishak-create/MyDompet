@@ -7,13 +7,10 @@ import React, {
   useState,
 } from 'react';
 import type { User } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
 import { supabase } from '@/lib/supabase';
 import { storage } from '@/context/storage';
 import { EMPTY_ONBOARDING, type OnboardingData, type Occupation, parseOnboarding } from '@/context/onboarding';
-import {
-  signInWithProvider as signInWithProviderFlow,
-  type SocialProvider,
-} from '@/services/socialAuth';
 import { getAppPrefs } from '@/utils/appPrefs';
 import { translate } from '@/i18n';
 import { monthKey } from '@/utils/dates';
@@ -29,6 +26,8 @@ export interface AuthUser {
   email: string;
   avatarUrl: string | null;
   incomeHistory: IncomePeriod[];
+  authProvider: string;
+  hasPassword: boolean;
 }
 
 interface AuthContextValue {
@@ -43,8 +42,12 @@ interface AuthContextValue {
   signUp: (name: string, email: string, password: string) => Promise<string | null>;
   updateName: (name: string) => Promise<string | null>;
   updateAvatar: (url: string | null) => Promise<void>;
-  signInWithProvider: (provider: SocialProvider) => Promise<string | null>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<string | null>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<string | null>;
+  requestPasswordReset: (email?: string) => Promise<string | null>;
+  switchAccount: () => Promise<void>;
+  signOutEverywhere: () => Promise<string | null>;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -206,12 +209,19 @@ async function applySession(user?: User) {
         onboard = localOnboard;
       }
 
+      const authProvider =
+        typeof user.app_metadata?.provider === 'string' ? user.app_metadata.provider : 'email';
+      const hasPassword =
+        authProvider === 'email' ||
+        (user.identities ?? []).some((identity) => identity.provider === 'email');
       setUser({
         id: user.id,
         name: profile?.name ?? metadataDisplayName(user) ?? 'Pengguna',
         email: profile?.email ?? fallbackEmail,
         avatarUrl: profile?.avatar_url ?? null,
         incomeHistory: parseIncomeHistory(profile?.income_history),
+        authProvider,
+        hasPassword,
       });
       setOnboardingState(onboard);
       setOnboardingReady(true);
@@ -386,17 +396,72 @@ async function applySession(user?: User) {
     await syncOnboardingToDb(user.id, user.name, user.email, next, user.incomeHistory);
   }, [user, onboarding]);
 
-  const signInWithProvider = useCallback(
-    async (provider: SocialProvider): Promise<string | null> => {
-      return signInWithProviderFlow(provider);
-    },
-    []
-  );
-
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setUser(null);
     setOnboardingState(EMPTY_ONBOARDING);
+  }, []);
+
+  const deleteAccount = useCallback(async (): Promise<string | null> => {
+    if (!user) return translate(getAppPrefs().locale, 'profile.errLoginRequired');
+    const { error } = await supabase.functions.invoke('delete-account');
+    if (error) return error.message;
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    await Promise.allSettled([
+      storage.removeItem(onboardingKey(user.email)),
+      storage.removeItem(`mydompet_goals_${user.id}`),
+    ]);
+    setUser(null);
+    setOnboardingState(EMPTY_ONBOARDING);
+    return null;
+  }, [user]);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<string | null> => {
+      if (!user) return translate(getAppPrefs().locale, 'profile.errLoginRequired');
+      if (newPassword.length < 8) {
+        return translate(getAppPrefs().locale, 'profile.errPasswordMin');
+      }
+      if (user.hasPassword) {
+        const { error: reauthError } = await supabase.auth.signInWithPassword({
+          email: user.email,
+          password: currentPassword,
+        });
+        if (reauthError) {
+          return translate(getAppPrefs().locale, 'profile.errCurrentPassword');
+        }
+      }
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) return error.message;
+      return null;
+    },
+    [user]
+  );
+
+  const requestPasswordReset = useCallback(
+    async (emailOverride?: string): Promise<string | null> => {
+      const email = (emailOverride ?? user?.email ?? '').trim().toLowerCase();
+      if (!email) return translate(getAppPrefs().locale, 'profile.errLoginRequired');
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: Linking.createURL('reset-password'),
+      });
+      if (error) return error.message;
+      return null;
+    },
+    [user]
+  );
+
+  const switchAccount = useCallback(async () => {
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    setUser(null);
+    setOnboardingState(EMPTY_ONBOARDING);
+  }, []);
+
+  const signOutEverywhere = useCallback(async (): Promise<string | null> => {
+    const { error } = await supabase.auth.signOut({ scope: 'global' });
+    setUser(null);
+    setOnboardingState(EMPTY_ONBOARDING);
+    return error?.message ?? null;
   }, []);
 
   const value = useMemo(
@@ -412,8 +477,12 @@ async function applySession(user?: User) {
       signUp,
       updateName,
       updateAvatar,
-      signInWithProvider,
       signOut,
+      deleteAccount,
+      changePassword,
+      requestPasswordReset,
+      switchAccount,
+      signOutEverywhere,
     }),
     [
       user,
@@ -427,8 +496,12 @@ async function applySession(user?: User) {
       signUp,
       updateName,
       updateAvatar,
-      signInWithProvider,
       signOut,
+      deleteAccount,
+      changePassword,
+      requestPasswordReset,
+      switchAccount,
+      signOutEverywhere,
     ]
   );
 

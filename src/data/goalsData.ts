@@ -1,3 +1,5 @@
+export type GoalStatus = 'active' | 'ready' | 'used' | 'returned';
+
 export interface FinancialGoal {
   id: string;
   name: string;
@@ -9,6 +11,8 @@ export interface FinancialGoal {
   deadlineTs: number;
   saved: number;
   target: number;
+  status: GoalStatus;
+  resolvedAt?: number;
   createdAt: number;
 }
 
@@ -32,6 +36,7 @@ export const FINANCIAL_GOALS: FinancialGoal[] = [
     deadlineTs: inMonths(4),
     saved: 5000000,
     target: 10000000,
+    status: 'active',
     createdAt: now - 60 * DAY,
   },
   {
@@ -44,6 +49,7 @@ export const FINANCIAL_GOALS: FinancialGoal[] = [
     deadlineTs: inMonths(7),
     saved: 2500000,
     target: 12000000,
+    status: 'active',
     createdAt: now - 30 * DAY,
   },
   {
@@ -56,6 +62,7 @@ export const FINANCIAL_GOALS: FinancialGoal[] = [
     deadlineTs: inMonths(16),
     saved: 15000000,
     target: 50000000,
+    status: 'active',
     createdAt: now - 90 * DAY,
   },
   {
@@ -68,6 +75,7 @@ export const FINANCIAL_GOALS: FinancialGoal[] = [
     deadlineTs: now - 60 * DAY,
     saved: 8000000,
     target: 8000000,
+    status: 'ready',
     createdAt: now - 200 * DAY,
   },
 ];

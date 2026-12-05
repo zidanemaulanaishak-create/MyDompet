@@ -1,5 +1,6 @@
 import { parseInsightJson } from '@/utils/insights';
 import { getAppPrefs } from '@/utils/appPrefs';
+import { supabase } from '@/lib/supabase';
 import type { Locale } from '@/i18n';
 
 export interface ChatContextSnapshot {
@@ -194,25 +195,17 @@ function formatIdr(n: number, en = false): string {
   return `${sign}Rp ${grouped}`;
 }
 
-export function geminiModelList(): string[] {
-  const primary = process.env.EXPO_PUBLIC_GEMINI_MODEL?.trim() || 'gemini-3.6-flash';
-  const fallback = process.env.EXPO_PUBLIC_GEMINI_FALLBACK_MODEL?.trim();
-  const list = [primary, fallback, 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(
-    (m): m is string => !!m
-  );
-  return [...new Set(list)];
+const CHAT_FUNCTION_TIMEOUT_MS = 75_000;
+
+function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { name?: unknown; context?: { name?: unknown } };
+  return value.name === 'AbortError' || value.context?.name === 'AbortError';
 }
 
-async function serverErrorMessage(res: Response): Promise<string> {
-  try {
-    const raw = await res.text();
-    const parsed = JSON.parse(raw);
-    const msg = parsed?.error?.message;
-    if (typeof msg === 'string' && msg) return msg.slice(0, 240);
-  } catch {
-    // respons bukan JSON; abaikan
-  }
-  return '';
+function mapInvokeErrorCode(value: unknown): AiErrorCode {
+  if (value === 'RATE_LIMIT' || value === 'NO_KEY' || value === 'API') return value;
+  return 'API';
 }
 
 export async function askGemini(opts: {
@@ -220,84 +213,48 @@ export async function askGemini(opts: {
   history: ChatTurn[];
   signal?: AbortSignal;
 }): Promise<string> {
-  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new GeminiError('NO_KEY', 'GEMINI_API_KEY belum diisi.');
+  let data: unknown;
+
+  try {
+    const result = await supabase.functions.invoke('ai-chat', {
+      body: {
+        systemPrompt: opts.systemPrompt,
+        history: opts.history,
+      },
+      signal: opts.signal,
+      timeout: CHAT_FUNCTION_TIMEOUT_MS,
+    });
+    if (result.error) throw result.error;
+    data = result.data;
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw new GeminiError('API', 'Permintaan dibatalkan.');
+    }
+    throw new GeminiError('API', 'Gagal terhubung ke layanan AI.');
   }
 
-  const body = {
-    systemInstruction: { parts: [{ text: opts.systemPrompt }] },
-    contents: opts.history.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
-    generationConfig: {
-      thinkingConfig: { thinkingBudget: 0 },
-      maxOutputTokens: 1024,
-      temperature: 0.7,
-    },
+  if (!data || typeof data !== 'object') {
+    throw new GeminiError('API', 'Layanan AI tidak mengembalikan jawaban.');
+  }
+
+  const payload = data as {
+    ok?: unknown;
+    text?: unknown;
+    error?: unknown;
+    message?: unknown;
   };
 
-  let sawRateLimit = false;
-  let lastCode: AiErrorCode = 'API';
-  let lastMessage = 'Layanan AI gagal.';
-
-  for (const model of geminiModelList()) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify(body),
-        signal: opts.signal,
-      });
-    } catch (e) {
-      if (e instanceof Error && e.name === 'AbortError') {
-        throw new GeminiError('API', 'Permintaan dibatalkan.');
-      }
-      lastCode = 'API';
-      lastMessage = 'Gagal terhubung ke layanan AI.';
-      continue;
-    }
-
-    if (res.status === 429) {
-      sawRateLimit = true;
-      lastCode = 'RATE_LIMIT';
-      lastMessage = 'Kuota gratis Gemini habis sementara.';
-      continue;
-    }
-
-    if (!res.ok) {
-      lastCode = 'API';
-      const serverMsg = await serverErrorMessage(res);
-      lastMessage = serverMsg || `Layanan AI gagal (HTTP ${res.status}).`;
-      continue;
-    }
-
-    const data: any = await res.json();
-
-    if (data?.promptFeedback?.blockReason) {
-      lastCode = 'API';
-      lastMessage = 'Permintaan diblokir oleh filter konten.';
-      continue;
-    }
-
-    const text =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((part: any) => (typeof part?.text === 'string' ? part.text : ''))
-        .join('')
-        .trim();
-
-    if (!text) {
-      lastCode = 'API';
-      lastMessage = 'Layanan AI tidak mengembalikan jawaban.';
-      continue;
-    }
-
-    return text;
+  if (payload.ok === false) {
+    const message =
+      typeof payload.message === 'string' && payload.message
+        ? payload.message
+        : 'Layanan AI gagal.';
+    throw new GeminiError(mapInvokeErrorCode(payload.error), message);
   }
 
-  throw new GeminiError(sawRateLimit ? 'RATE_LIMIT' : lastCode, lastMessage);
+  if (typeof payload.text === 'string' && payload.text.trim()) {
+    return payload.text.trim();
+  }
+
+  throw new GeminiError('API', 'Layanan AI tidak mengembalikan jawaban.');
 }

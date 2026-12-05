@@ -5,6 +5,7 @@ import AnimatedPressable from '@/components/ui/AnimatedPressable';
 import { TransactionItem } from '@/data/dummyData';
 import {
   getCategoryColor,
+  getTransactionIcon,
   itemType,
   resolveCategory,
 } from '@/constants/categoryVisuals';
@@ -25,7 +26,7 @@ export function TransactionRow({ item, onPress, onLongPress, subtitle }: RowProp
   const type = itemType(item);
   const category = resolveCategory(item);
   const bgColor = getCategoryColor(item);
-  const icon = category?.icon ?? item.icon;
+  const icon = getTransactionIcon(item);
 
   const amount =
     item.amountValue != null

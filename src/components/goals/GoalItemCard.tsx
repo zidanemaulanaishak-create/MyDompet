@@ -9,7 +9,8 @@ import {
   formatDeadlineLabel,
   formatRupiah,
   goalPercent,
-  isGoalDone,
+  isGoalReady,
+  isGoalResolved,
   monthlySuggestion,
 } from '@/utils/goals';
 import { useI18n } from '@/i18n';
@@ -24,9 +25,16 @@ export default function GoalItemCard({ goal, onPress, onDeposit }: Props) {
   const { t, locale } = useI18n();
   const { isDark, accent } = useTheme();
   const palette = getThemeColors(isDark ? 'dark' : 'light', accent);
-  const done = isGoalDone(goal);
+  const ready = isGoalReady(goal);
+  const resolved = isGoalResolved(goal);
+  const achieved = ready || resolved;
   const pct = goalPercent(goal);
-  const barColor = done || pct >= 80 ? palette.green : palette.primary;
+  const barColor = achieved || pct >= 80 ? palette.green : palette.primary;
+  const bannerText = ready
+    ? t('goals.readyBanner')
+    : goal.status === 'used'
+      ? t('goals.statusUsed')
+      : t('goals.statusReturned');
 
   return (
     <TouchableOpacity style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]} activeOpacity={0.85} onPress={() => onPress?.(goal)}>
@@ -45,15 +53,19 @@ export default function GoalItemCard({ goal, onPress, onDeposit }: Props) {
             <Text style={[styles.deadlineText, { color: palette.textMuted }]}>{t('goals.deadlineLabel', { deadline: formatDeadlineLabel(goal.deadlineTs, locale) })}</Text>
           </View>
         </View>
-        <View style={[styles.pctBadge, { backgroundColor: done ? (isDark ? 'rgba(16,185,129,0.18)' : '#E6F7EE') : palette.chipBlue }]}>
-          <Text style={[styles.pctText, { color: done ? (isDark ? '#34D399' : '#0E9F6E') : palette.primary }]}>{pct}%</Text>
+        <View style={[styles.pctBadge, { backgroundColor: achieved ? (isDark ? 'rgba(16,185,129,0.18)' : '#E6F7EE') : palette.chipBlue }]}>
+          <Text style={[styles.pctText, { color: achieved ? (isDark ? '#34D399' : '#0E9F6E') : palette.primary }]}>{pct}%</Text>
         </View>
       </View>
 
-      {done ? (
+      {achieved ? (
         <View style={[styles.doneBanner, { backgroundColor: isDark ? 'rgba(16,185,129,0.18)' : '#E6F7EE' }]}>
-          <Iconify icon="ph:check-circle-fill" size={16} color={isDark ? '#34D399' : '#0E9F6E'} />
-          <Text style={[styles.doneText, { color: isDark ? '#34D399' : '#0E9F6E' }]}>{t('goals.doneBanner')}</Text>
+          <Iconify
+            icon={ready ? 'ph:check-circle-fill' : goal.status === 'used' ? 'ph:shopping-bag-fill' : 'ph:arrow-counter-clockwise-bold'}
+            size={16}
+            color={isDark ? '#34D399' : '#0E9F6E'}
+          />
+          <Text style={[styles.doneText, { color: isDark ? '#34D399' : '#0E9F6E' }]}>{bannerText}</Text>
         </View>
       ) : null}
 
@@ -71,11 +83,11 @@ export default function GoalItemCard({ goal, onPress, onDeposit }: Props) {
 
       <View style={[styles.footer, { borderTopColor: palette.divider }]}>
         <Text style={[styles.suggest, { color: palette.textMuted }]} numberOfLines={1}>
-          {done
+          {achieved
             ? t('goals.noSavingNeeded')
             : t('goals.suggestion', { amount: formatCompact(monthlySuggestion(goal)) })}
         </Text>
-        {!done ? (
+        {!achieved ? (
           <TouchableOpacity
             style={[styles.depositBtn, { backgroundColor: palette.chipBlue }]}
             activeOpacity={0.8}

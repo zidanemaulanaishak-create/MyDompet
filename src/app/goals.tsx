@@ -9,14 +9,41 @@ import GoalsFilterTabs from '@/components/goals/GoalsFilterTabs';
 import GoalItemCard from '@/components/goals/GoalItemCard';
 import GoalsEmptyState from '@/components/goals/GoalsEmptyState';
 import AddGoalSheet, { GoalFormData } from '@/components/goals/AddGoalSheet';
-import DepositSheet, { CashflowMode } from '@/components/goals/DepositSheet';
+import DepositSheet from '@/components/goals/DepositSheet';
 import GoalDetailSheet from '@/components/goals/GoalDetailSheet';
 import { FinancialGoal, GoalFilter } from '@/data/goalsData';
-import { filterGoals, summarizeGoals } from '@/utils/goals';
+import { TransactionItem } from '@/data/dummyData';
+import { filterGoals, formatRupiah, isGoalResolved, summarizeGoals } from '@/utils/goals';
+import { getCategoryById } from '@/constants/categories';
+import { GOAL_TRANSACTION_ICON } from '@/constants/categoryVisuals';
 import { getThemeColors } from '@/constants/colors';
 import { useTheme } from '@/context/theme-context';
 import { useGoals } from '@/context/goal-context';
+import { useTransactions } from '@/context/transaction-context';
 import { useI18n } from '@/i18n';
+
+function buildGoalTransaction(
+  amount: number,
+  name: string,
+  type: 'expense' | 'income'
+): TransactionItem {
+  const value = Math.round(amount);
+  const isExpense = type === 'expense';
+  const category = getCategoryById(isExpense ? 'other' : 'refund', type);
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name,
+    category: category?.label ?? (isExpense ? 'Lainnya' : 'Pengembalian'),
+    categoryId: category?.id ?? (isExpense ? 'other' : 'refund'),
+    icon: GOAL_TRANSACTION_ICON,
+    type,
+    amountValue: value,
+    amount: `${isExpense ? '-' : '+'}Rp ${value.toLocaleString('id-ID')}`,
+    currency: 'IDR',
+    date: 'Hari ini',
+    timestamp: Date.now(),
+  };
+}
 
 export default function GoalsScreen() {
   const router = useRouter();
@@ -24,13 +51,13 @@ export default function GoalsScreen() {
   const { isDark, accent } = useTheme();
   const palette = getThemeColors(isDark ? 'dark' : 'light', accent);
   const insets = useSafeAreaInsets();
-  const { goals, isLoading, refresh, addGoal, updateGoal, deleteGoal, deposit, withdraw } = useGoals();
+  const { goals, isLoading, refresh, addGoal, updateGoal, deleteGoal, deposit, resolveGoal } = useGoals();
+  const { addTransaction, deleteTransaction } = useTransactions();
 
   const [filter, setFilter] = useState<GoalFilter>('all');
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<FinancialGoal | null>(null);
   const [cashflowTarget, setCashflowTarget] = useState<FinancialGoal | null>(null);
-  const [cashflowMode, setCashflowMode] = useState<CashflowMode>('deposit');
   const [detailTarget, setDetailTarget] = useState<FinancialGoal | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -42,9 +69,8 @@ export default function GoalsScreen() {
     else router.replace('/home');
   }, [router]);
 
-  const openCashflow = useCallback((g: FinancialGoal, mode: CashflowMode) => {
+  const openDeposit = useCallback((g: FinancialGoal) => {
     setDetailTarget(null);
-    setCashflowMode(mode);
     setCashflowTarget(g);
   }, []);
 
@@ -78,42 +104,144 @@ export default function GoalsScreen() {
     [editing, addGoal, updateGoal, t]
   );
 
-  const handleCashflow = useCallback(
-    async (g: FinancialGoal, amount: number, mode: CashflowMode) => {
+  const handleDeposit = useCallback(
+    async (g: FinancialGoal, amount: number) => {
       setSaving(true);
+      let recorded: TransactionItem | null = null;
       try {
-        const err = mode === 'withdraw' ? await withdraw(g.id, amount) : await deposit(g.id, amount);
+        recorded = await addTransaction(
+          buildGoalTransaction(
+            amount,
+            t('goals.savingsTxName', { name: g.name }),
+            'expense'
+          )
+        );
+        const err = await deposit(g.id, amount);
         if (err) {
+          if (recorded) await deleteTransaction(recorded.id).catch(() => {});
           Alert.alert(t('goals.saveFailed'), err);
           return;
         }
         setCashflowTarget(null);
+        const nextSaved = g.saved + Math.round(amount);
+        if (nextSaved >= g.target) {
+          const readyGoal = { ...g, saved: nextSaved, status: 'ready' as const };
+          setTimeout(() => setDetailTarget(readyGoal), 350);
+        }
+      } catch (error) {
+        if (recorded) await deleteTransaction(recorded.id).catch(() => {});
+        Alert.alert(
+          t('goals.saveFailed'),
+          error instanceof Error ? error.message : t('goals.saveFailed')
+        );
       } finally {
         setSaving(false);
       }
     },
-    [deposit, withdraw, t]
+    [deposit, addTransaction, deleteTransaction, t]
+  );
+
+  const handleResolve = useCallback(
+    (g: FinancialGoal, resolution: 'used' | 'returned') => {
+      const isReturn = resolution === 'returned';
+      Alert.alert(
+        isReturn ? t('goals.returnConfirmTitle') : t('goals.useConfirmTitle'),
+        isReturn
+          ? t('goals.returnConfirmMsg', { amount: formatRupiah(g.saved) })
+          : t('goals.useConfirmMsg'),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          {
+            text: isReturn ? t('goals.returnToBalance') : t('goals.useFunds'),
+            onPress: async () => {
+              setSaving(true);
+              let recorded: TransactionItem | null = null;
+              try {
+                if (isReturn) {
+                  recorded = await addTransaction(
+                    buildGoalTransaction(
+                      g.saved,
+                      t('goals.returnTxName', { name: g.name }),
+                      'income'
+                    )
+                  );
+                }
+                const err = await resolveGoal(g.id, resolution);
+                if (err) {
+                  if (recorded) await deleteTransaction(recorded.id).catch(() => {});
+                  Alert.alert(t('goals.saveFailed'), err);
+                  return;
+                }
+                setDetailTarget(null);
+              } catch (error) {
+                if (recorded) await deleteTransaction(recorded.id).catch(() => {});
+                Alert.alert(
+                  t('goals.saveFailed'),
+                  error instanceof Error ? error.message : t('goals.saveFailed')
+                );
+              } finally {
+                setSaving(false);
+              }
+            },
+          },
+        ]
+      );
+    },
+    [resolveGoal, addTransaction, deleteTransaction, t]
   );
 
   const handleDelete = useCallback(
     (g: FinancialGoal) => {
-      Alert.alert(t('goals.deleteTitle'), t('goals.deleteMsg', { name: g.name }), [
-        { text: t('common.cancel'), style: 'cancel' },
-        {
-          text: t('common.delete'),
-          style: 'destructive',
-          onPress: async () => {
-            const err = await deleteGoal(g.id);
-            if (err) {
-              Alert.alert(t('goals.deleteFailed'), err);
-              return;
-            }
-            setDetailTarget(null);
+      const refund = g.saved > 0 && !isGoalResolved(g);
+      Alert.alert(
+        t('goals.deleteTitle'),
+        refund
+          ? t('goals.deleteMsgWithRefund', {
+              name: g.name,
+              amount: formatRupiah(g.saved),
+            })
+          : t('goals.deleteMsg', { name: g.name }),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          {
+            text: t('common.delete'),
+            style: 'destructive',
+            onPress: async () => {
+              setSaving(true);
+              let recorded: TransactionItem | null = null;
+              try {
+                if (refund) {
+                  recorded = await addTransaction(
+                    buildGoalTransaction(
+                      g.saved,
+                      t('goals.returnTxName', { name: g.name }),
+                      'income'
+                    )
+                  );
+                }
+                const err = await deleteGoal(g.id);
+                if (err) {
+                  if (recorded) await deleteTransaction(recorded.id).catch(() => {});
+                  Alert.alert(t('goals.deleteFailed'), err);
+                  return;
+                }
+                setDetailTarget(null);
+                setCashflowTarget(null);
+              } catch (error) {
+                if (recorded) await deleteTransaction(recorded.id).catch(() => {});
+                Alert.alert(
+                  t('goals.deleteFailed'),
+                  error instanceof Error ? error.message : t('goals.deleteFailed')
+                );
+              } finally {
+                setSaving(false);
+              }
+            },
           },
-        },
-      ]);
+        ]
+      );
     },
-    [deleteGoal, t]
+    [deleteGoal, addTransaction, deleteTransaction, t]
   );
 
   const emptyAll = goals.length === 0;
@@ -156,7 +284,7 @@ export default function GoalsScreen() {
                 key={g.id}
                 goal={g}
                 onPress={setDetailTarget}
-                onDeposit={(goal) => openCashflow(goal, 'deposit')}
+                onDeposit={openDeposit}
               />
             ))
           )}
@@ -189,16 +317,16 @@ export default function GoalsScreen() {
       />
       <DepositSheet
         goal={cashflowTarget}
-        mode={cashflowMode}
         saving={saving}
         onClose={() => setCashflowTarget(null)}
-        onSubmit={handleCashflow}
+        onSubmit={handleDeposit}
       />
       <GoalDetailSheet
         goal={detailTarget}
         onClose={() => setDetailTarget(null)}
-        onDeposit={(g) => openCashflow(g, 'deposit')}
-        onWithdraw={(g) => openCashflow(g, 'withdraw')}
+        onDeposit={openDeposit}
+        onReturn={(g) => handleResolve(g, 'returned')}
+        onUse={(g) => handleResolve(g, 'used')}
         onEdit={(g) => { setEditing(g); setShowAdd(true); }}
         onDelete={handleDelete}
       />

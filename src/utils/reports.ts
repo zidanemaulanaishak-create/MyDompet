@@ -1,5 +1,5 @@
 import { TransactionItem } from '@/data/dummyData';
-import { resolveCategory, itemType } from '@/constants/categoryVisuals';
+import { getTransactionIcon, resolveCategory, itemType } from '@/constants/categoryVisuals';
 import { parseItemDate, monthKey } from '@/utils/dates';
 
 export type ReportPeriod = 'month' | 'sixMonths' | 'year';
@@ -66,7 +66,7 @@ export function breakdownByType(items: TransactionItem[], type: 'income' | 'expe
     grand += amt;
     const cat = resolveCategory(tx);
     const id = cat?.id ?? tx.categoryId ?? tx.category ?? 'other';
-    const entry = map.get(id) ?? { label: cat?.label ?? tx.category ?? 'Lainnya', icon: cat?.icon ?? tx.icon ?? 'twemoji:label', total: 0 };
+    const entry = map.get(id) ?? { label: cat?.label ?? tx.category ?? 'Lainnya', icon: getTransactionIcon(tx), total: 0 };
     entry.total += amt;
     map.set(id, entry);
   }

@@ -22,6 +22,8 @@ export const CATEGORY_PASTEL_BG: Record<string, string> = {
 
 export const DEFAULT_PASTEL_BG = '#F1F5F9';
 
+export const GOAL_TRANSACTION_ICON = 'ph:piggy-bank-bold';
+
 export function getPastelBg(categoryId?: string): string {
   if (categoryId && CATEGORY_PASTEL_BG[categoryId]) {
     return CATEGORY_PASTEL_BG[categoryId];
@@ -44,6 +46,11 @@ export function resolveCategory(item: TransactionItem): Category | undefined {
   return undefined;
 }
 
+export function getTransactionIcon(item: TransactionItem): string {
+  if (item.icon === GOAL_TRANSACTION_ICON) return GOAL_TRANSACTION_ICON;
+  return resolveCategory(item)?.icon || item.icon || 'twemoji:label';
+}
+
 export type TransactionType = 'expense' | 'income';
 
 export function itemType(item: TransactionItem): TransactionType {
@@ -58,6 +65,7 @@ export function itemType(item: TransactionItem): TransactionType {
 }
 
 export function getCategoryColor(item: TransactionItem): string {
+  if (item.icon === GOAL_TRANSACTION_ICON) return CATEGORY_PASTEL_BG.other;
   if (item.categoryId && CATEGORY_PASTEL_BG[item.categoryId]) {
     return CATEGORY_PASTEL_BG[item.categoryId];
   }

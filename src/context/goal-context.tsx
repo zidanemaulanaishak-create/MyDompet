@@ -9,7 +9,7 @@ import React, {
 import { storage } from './storage';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/auth-context';
-import type { FinancialGoal } from '@/data/goalsData';
+import type { FinancialGoal, GoalStatus } from '@/data/goalsData';
 import { formatDeadlineLabel } from '@/utils/goals';
 
 interface GoalRow {
@@ -24,6 +24,8 @@ interface GoalRow {
   icon_bg: string;
   icon_color: string;
   image_uri: string | null;
+  status: GoalStatus;
+  resolved_at: string | null;
   created_at: string;
 }
 
@@ -49,7 +51,20 @@ function toGoal(row: GoalRow): FinancialGoal {
     deadlineTs: Number(row.deadline_ts),
     saved: Number(row.saved_amount),
     target: Number(row.target_amount),
+    status:
+      row.status ??
+      (Number(row.saved_amount) >= Number(row.target_amount) ? 'ready' : 'active'),
+    resolvedAt: row.resolved_at ? new Date(row.resolved_at).getTime() : undefined,
     createdAt: new Date(row.created_at).getTime(),
+  };
+}
+
+function normalizeCachedGoal(goal: FinancialGoal): FinancialGoal {
+  return {
+    ...goal,
+    status:
+      goal.status ??
+      (goal.saved >= goal.target ? 'ready' : 'active'),
   };
 }
 
@@ -62,7 +77,9 @@ async function readCache(userId: string): Promise<FinancialGoal[]> {
     const raw = await storage.getItem(cacheKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as FinancialGoal[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as FinancialGoal[]).map(normalizeCachedGoal)
+      : [];
   } catch {
     return [];
   }
@@ -84,7 +101,10 @@ interface GoalContextValue {
   updateGoal: (id: string, patch: Partial<GoalInput>) => Promise<string | null>;
   deleteGoal: (id: string) => Promise<string | null>;
   deposit: (id: string, amount: number) => Promise<string | null>;
-  withdraw: (id: string, amount: number) => Promise<string | null>;
+  resolveGoal: (
+    id: string,
+    resolution: Extract<GoalStatus, 'used' | 'returned'>
+  ) => Promise<string | null>;
 }
 
 const GoalContext = createContext<GoalContextValue | null>(null);
@@ -170,6 +190,7 @@ export function GoalProvider({ children }: { children: React.ReactNode }) {
         icon_bg: input.iconBg ?? '#FDF2E9',
         icon_color: input.iconColor ?? '#C2410C',
         image_uri: input.imageUri ?? null,
+        status: 'active',
       };
       const { data, error } = await supabase
         .from('financial_goals')
@@ -193,6 +214,9 @@ export function GoalProvider({ children }: { children: React.ReactNode }) {
       if (!user) return 'Harus login dulu.';
       const current = goals.find((g) => g.id === id);
       if (!current) return 'Target tidak ditemukan.';
+      if (current.status === 'used' || current.status === 'returned') {
+        return 'Target yang sudah selesai tidak bisa diubah.';
+      }
       const name = patch.name !== undefined ? patch.name.trim() : current.name;
       if (name.length < 3) return 'Isi nama target minimal 3 karakter.';
       const target = patch.target !== undefined ? patch.target : current.target;
@@ -208,6 +232,7 @@ export function GoalProvider({ children }: { children: React.ReactNode }) {
         target_amount: Math.round(target),
         deadline_ts: deadlineTs,
         deadline_label: formatDeadlineLabel(deadlineTs),
+        status: current.saved >= Math.round(target) ? 'ready' : 'active',
       };
       if (patch.icon !== undefined) update.icon = patch.icon;
       if (patch.iconBg !== undefined) update.icon_bg = patch.iconBg;
@@ -259,10 +284,24 @@ export function GoalProvider({ children }: { children: React.ReactNode }) {
       }
       const current = goals.find((g) => g.id === id);
       if (!current) return 'Target tidak ditemukan.';
-      const saved = current.saved + Math.round(amount);
+      if (current.status === 'used' || current.status === 'returned') {
+        return 'Target yang sudah selesai tidak bisa ditabung lagi.';
+      }
+      if (current.saved >= current.target) {
+        return 'Target sudah lunas. Pilih tindakan untuk menyelesaikan target.';
+      }
+      const rounded = Math.round(amount);
+      const remaining = current.target - current.saved;
+      if (rounded > remaining) {
+        return 'Jumlah nabung melebihi sisa target.';
+      }
+      const saved = current.saved + rounded;
       const { data, error } = await supabase
         .from('financial_goals')
-        .update({ saved_amount: saved })
+        .update({
+          saved_amount: saved,
+          status: saved >= current.target ? 'ready' : 'active',
+        })
         .eq('id', id)
         .eq('user_id', user.id)
         .select()
@@ -279,21 +318,26 @@ export function GoalProvider({ children }: { children: React.ReactNode }) {
     [user, goals]
   );
 
-  const withdraw = useCallback(
-    async (id: string, amount: number): Promise<string | null> => {
+  const resolveGoal = useCallback(
+    async (
+      id: string,
+      resolution: Extract<GoalStatus, 'used' | 'returned'>
+    ): Promise<string | null> => {
       if (!user) return 'Harus login dulu.';
-      if (!Number.isFinite(amount) || amount <= 0) {
-        return 'Isi jumlah penarikan lebih dari 0.';
-      }
       const current = goals.find((g) => g.id === id);
       if (!current) return 'Target tidak ditemukan.';
-      if (Math.round(amount) > current.saved) {
-        return 'Nominal penarikan melebihi tabungan terkumpul.';
+      if (current.saved < current.target) {
+        return 'Target belum lunas.';
       }
-      const saved = current.saved - Math.round(amount);
+      if (current.status === 'used' || current.status === 'returned') {
+        return 'Target sudah diselesaikan.';
+      }
       const { data, error } = await supabase
         .from('financial_goals')
-        .update({ saved_amount: saved })
+        .update({
+          status: resolution,
+          resolved_at: new Date().toISOString(),
+        })
         .eq('id', id)
         .eq('user_id', user.id)
         .select()
@@ -311,8 +355,26 @@ export function GoalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = useMemo<GoalContextValue>(
-    () => ({ goals, isLoading, refresh, addGoal, updateGoal, deleteGoal, deposit, withdraw }),
-    [goals, isLoading, refresh, addGoal, updateGoal, deleteGoal, deposit, withdraw]
+    () => ({
+      goals,
+      isLoading,
+      refresh,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      deposit,
+      resolveGoal,
+    }),
+    [
+      goals,
+      isLoading,
+      refresh,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      deposit,
+      resolveGoal,
+    ]
   );
 
   return <GoalContext.Provider value={value}>{children}</GoalContext.Provider>;

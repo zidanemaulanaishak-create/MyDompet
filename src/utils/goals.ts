@@ -9,8 +9,16 @@ export function goalPercent(g: FinancialGoal): number {
   return Math.round(goalProgress(g) * 100);
 }
 
+export function isGoalResolved(g: FinancialGoal): boolean {
+  return g.status === 'used' || g.status === 'returned';
+}
+
+export function isGoalReady(g: FinancialGoal): boolean {
+  return !isGoalResolved(g) && g.saved >= g.target;
+}
+
 export function isGoalDone(g: FinancialGoal): boolean {
-  return g.saved >= g.target;
+  return isGoalReady(g) || isGoalResolved(g);
 }
 
 export function filterGoals(goals: FinancialGoal[], filter: GoalFilter): FinancialGoal[] {
@@ -26,8 +34,9 @@ export function summarizeGoals(goals: FinancialGoal[]): {
   active: number;
   done: number;
 } {
-  const totalSaved = goals.reduce((s, g) => s + g.saved, 0);
-  const totalTarget = goals.reduce((s, g) => s + g.target, 0);
+  const liveGoals = goals.filter((g) => !isGoalResolved(g));
+  const totalSaved = liveGoals.reduce((s, g) => s + g.saved, 0);
+  const totalTarget = liveGoals.reduce((s, g) => s + g.target, 0);
   const done = goals.filter(isGoalDone).length;
   return {
     totalSaved,

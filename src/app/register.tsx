@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -12,13 +11,10 @@ import { Link, useRouter } from "expo-router";
 import { Iconify } from "react-native-iconify";
 import BlueHeader from "@/components/auth/BlueHeader";
 import AuthField from "@/components/auth/AuthField";
-import SocialButtons from "@/components/auth/SocialButtons";
-import OrDivider from "@/components/auth/OrDivider";
 import PrimaryButton from "@/components/auth/PrimaryButton";
 import { getThemeColors } from "@/constants/colors";
 import { useTheme } from "@/context/theme-context";
 import { isEmailValid, useAuth } from "@/context/auth-context";
-import type { SocialProvider } from "@/services/socialAuth";
 import { useI18n } from "@/i18n";
 
 interface RegisterErrors {
@@ -29,7 +25,7 @@ interface RegisterErrors {
 
 export default function RegisterScreen() {
   const router = useRouter();
-  const { signUp, signInWithProvider } = useAuth();
+  const { signUp } = useAuth();
   const { isDark, accent } = useTheme();
   const { t } = useI18n();
   const palette = getThemeColors(isDark ? "dark" : "light", accent);
@@ -40,7 +36,6 @@ export default function RegisterScreen() {
   const [agreed, setAgreed] = useState(false);
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [termsError, setTermsError] = useState<string | undefined>(undefined);
-  const [loadingProvider, setLoadingProvider] = useState<SocialProvider | null>(null);
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -89,23 +84,6 @@ export default function RegisterScreen() {
       return;
     }
     // Redirect di-handle oleh auth guard di _layout.tsx
-  };
-
-  const handleSocial = async (provider: SocialProvider) => {
-    if (!agreed) {
-      setTermsError(t("auth.errTermsRequired"));
-      Alert.alert(t("auth.termsAlertTitle"), t("auth.termsAlertMsg"));
-      return;
-    }
-    setLoadingProvider(provider);
-    try {
-      const errorMsg = await signInWithProvider(provider);
-      if (errorMsg) {
-        Alert.alert(t("auth.errSignUpFailed"), errorMsg);
-      }
-    } finally {
-      setLoadingProvider(null);
-    }
   };
 
   return (
@@ -196,10 +174,6 @@ export default function RegisterScreen() {
         <View className="mt-8">
           <PrimaryButton label={t("auth.registerTitle")} onPress={handleSignUp} />
         </View>
-
-        <OrDivider text={t("auth.orSignUpWith")} />
-
-        <SocialButtons onPress={handleSocial} loadingProvider={loadingProvider} />
 
         <View className="flex-row justify-center items-center mt-7">
           <Text className="text-lg" style={{ color: palette.textMuted }}>

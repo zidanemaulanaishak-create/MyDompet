@@ -26,7 +26,7 @@ import FinanceProfileSheet from "@/components/profile/FinanceProfileSheet";
 import LanguageSheet from "@/components/profile/LanguageSheet";
 import EditProfileSheet from "@/components/profile/EditProfileSheet";
 import NotificationsSheet from "@/components/profile/NotificationsSheet";
-import AccountSettingsSheet from "@/components/profile/AccountSettingsSheet";
+import SettingsSecuritySheet from "@/components/profile/AccountSettingsSheet";
 import HelpSheet from "@/components/profile/HelpSheet";
 import AccentColorSheet from "@/components/profile/AccentColorSheet";
 
@@ -634,7 +634,7 @@ export default function ProfileScreen() {
         onSubmit={(nextName) => updateName(nextName)}
       />
 
-      <AccountSettingsSheet
+      <SettingsSecuritySheet
         visible={showAccountSheet}
         onClose={() => setShowAccountSheet(false)}
       />
